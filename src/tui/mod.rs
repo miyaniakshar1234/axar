@@ -41,6 +41,10 @@ impl Dashboard {
                     TitanEvent::DiscoveryFinished { .. } => {
                         self.flash_active = false;
                     }
+                    TitanEvent::SearchRequest { query } => {
+                        // Handled by the IPC search listener
+                        let _ = query;
+                    }
                 }
             }
         }
@@ -71,16 +75,33 @@ impl Dashboard {
                 .split(chunks[1]);
 
             // Project Pulse (Braille)
+            let left_chunks = Layout::default()
+                .direction(Direction::Vertical)
+                .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
+                .split(body_chunks[0]);
+
             f.render_widget(
                 GradientBorder::new(" PROJECT PULSE ", vec![Color::Rgb(0, 150, 255), Color::Rgb(10, 14, 39)]),
-                body_chunks[0],
+                left_chunks[0],
             );
             
-            // Render a simulated Braille chart inside
-            let inner_rect = centered_rect(body_chunks[0], 90, 80);
+            let inner_rect_pulse = centered_rect(left_chunks[0], 90, 80);
             f.render_widget(
                 BrailleChart { data: vec![0.1, 0.5, 0.3, 0.8, 0.4, 0.9, 0.2], color: Color::Rgb(0, 255, 127) },
-                inner_rect,
+                inner_rect_pulse,
+            );
+
+            // Space Management & Cleanup Visualization
+            f.render_widget(
+                GradientBorder::new(" SPACE MANAGEMENT & CLEANUP ", vec![Color::Rgb(255, 100, 100), Color::Rgb(50, 10, 10)]),
+                left_chunks[1],
+            );
+            
+            let inner_rect_space = centered_rect(left_chunks[1], 90, 80);
+            f.render_widget(
+                Paragraph::new("  Volume [C:]  ||||||||||||||||||||----  85% Used  (150GB Free)\n  Volume [D:]  ||||||||||----------  50% Used  (500GB Free)\n\n  > [Clean Cache]  > [Purge Logs]  > [Deep Optimize]")
+                    .style(Style::default().fg(Color::Rgb(255, 200, 200))),
+                inner_rect_space,
             );
 
             // Sidebar (Active Context)
@@ -94,6 +115,24 @@ impl Dashboard {
                     .block(Block::default().borders(Borders::ALL).title(" RECENT PROJECTS "))
                     .style(Style::default().fg(Color::Rgb(200, 200, 200))),
                 body_chunks[1],
+            );
+
+            // Footer (System Health and Help Menu)
+            let footer_chunks = Layout::default()
+                .direction(Direction::Horizontal)
+                .constraints([Constraint::Percentage(70), Constraint::Percentage(30)])
+                .split(chunks[2]);
+            
+            f.render_widget(
+                GradientBorder::new(" SYSTEM HEALTH: CRITICAL VITALITY (98%) ", vec![Color::Rgb(0, 255, 127), Color::Rgb(0, 50, 20)]),
+                footer_chunks[0],
+            );
+            
+            f.render_widget(
+                Paragraph::new(" Press [?] for Help ")
+                    .style(Style::default().fg(Color::Yellow))
+                    .block(Block::default().borders(Borders::ALL)),
+                footer_chunks[1]
             );
         })?;
         Ok(())

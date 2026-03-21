@@ -1,4 +1,11 @@
+pub mod discovery;
+pub mod crawler;
 pub mod search;
+pub mod scheduler;
+pub mod tasks;
+pub mod ast;
+pub mod plugins;
+
 
 use std::sync::mpsc::{self, Receiver, Sender};
 use crate::engine::discovery::DiscoveryEngine;
