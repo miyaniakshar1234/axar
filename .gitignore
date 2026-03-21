@@ -1,18 +1,21 @@
 # ===========================
 # AXAR Project .gitignore
+# Polyglot: Rust + Go + Python + Zig + Lua + SQL
 # ===========================
 
-# Rust build artifacts
+# ─── Rust ───────────────────────────────────────
 /target/
 **/*.rs.bk
+Cargo.lock
 
-# Zig build artifacts
+# ─── Zig ────────────────────────────────────────
 zig-cache/
 zig-out/
 *.o
 *.a
+*.lib
 
-# Python
+# ─── Python ─────────────────────────────────────
 __pycache__/
 *.py[cod]
 *$py.class
@@ -21,26 +24,31 @@ __pycache__/
 dist/
 build/
 *.egg
+.venv/
+venv/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
 
-# Go
+# ─── Go ─────────────────────────────────────────
 /vendor/
-*.exe
-*.exe~
-*.dll
-*.so
-*.dylib
+telemetry/*.exe
+telemetry/*.dll
+telemetry/*.so
+telemetry/*.dylib
 
-# Node/npm (if any)
+# ─── Node/npm (if any) ─────────────────────────
 node_modules/
 package-lock.json
 yarn.lock
 
-# OS files
+# ─── OS files ───────────────────────────────────
 .DS_Store
 Thumbs.db
 desktop.ini
+*.lnk
 
-# IDE / Editor
+# ─── IDE / Editor ──────────────────────────────
 .vscode/
 .idea/
 *.swp
@@ -49,28 +57,32 @@ desktop.ini
 .project
 .classpath
 .settings/
+*.sublime-project
+*.sublime-workspace
 
-# Environment
+# ─── Environment ───────────────────────────────
 .env
 .env.local
 .env.*.local
 
-# Logs
+# ─── Logs ──────────────────────────────────────
 *.log
-error.log
+logs/
 
-# Brain / temp
-/brain/
-
-# Agents / AI config
+# ─── AI Agent Config ──────────────────────────
 .agents/
 .gemini/
 _agents/
 
-# Documentation (kept local)
-docs/
-
-# Misc
+# ─── Temp / Scratch ───────────────────────────
 *.bak
 *.tmp
 *.temp
+tmp_plan_*.md
+
+# ─── Database runtime ─────────────────────────
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
