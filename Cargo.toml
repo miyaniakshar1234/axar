@@ -21,7 +21,6 @@ clap = { version = "4.4", features = ["derive"] }
 zstd = "0.13"
 blake3 = "1.5"
 ring = "0.17"
-jemallocator = "0.5"
 tree-sitter = "0.20"
 tree-sitter-rust = "0.20"
 tree-sitter-javascript = "0.20"

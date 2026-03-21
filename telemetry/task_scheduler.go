@@ -4,7 +4,7 @@
 // the character of your code. the character of you.
 // ============================================================================
 
-package scheduler
+package main
 
 import (
 	"container/heap"
