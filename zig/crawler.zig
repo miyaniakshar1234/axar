@@ -42,7 +42,7 @@ fn walk(allocator: std.mem.Allocator, mut_dir: std.fs.Dir, path: string, callbac
         var size_bytes: u64 = 0;
         var modified_timestamp: i64 = 0;
 
-        if (dir.dir.statFile(entry.name)) |stat| {
+        if (dir.statFile(entry.name)) |stat| {
             size_bytes = stat.size;
             modified_timestamp = @intCast(stat.mtime / 1_000_000); // ms
         } else |_| {}
@@ -59,7 +59,7 @@ fn walk(allocator: std.mem.Allocator, mut_dir: std.fs.Dir, path: string, callbac
         callback(fs_entry);
 
         if (entry.kind == .directory) {
-            var sub_dir = dir.dir.openIterableDir(entry.name, .{}) catch continue;
+            var sub_dir = dir.openIterableDir(entry.name, .{}) catch continue;
             defer sub_dir.close();
             try walk(allocator, sub_dir, full_path, callback);
         }

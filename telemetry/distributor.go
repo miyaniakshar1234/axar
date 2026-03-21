@@ -111,7 +111,7 @@ func (d *BinaryDistributor) construct_binary_frame(sequence uint32) []byte {
 	buffer := bytes.NewBuffer(make([]byte, 0, totalBytes))
 
 	// 1. Write Header explicitly pushing bit shifts
-	var magic uint32 = 0xAXAR
+	var magic uint32 = 0x41584152 // "AXAR" in hex (ASCII: A=0x41, X=0x58, A=0x41, R=0x52)
 	_ = binary.Write(buffer, binary.BigEndian, magic)
 	_ = binary.Write(buffer, binary.BigEndian, sequence)
 
