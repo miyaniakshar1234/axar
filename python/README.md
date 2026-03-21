@@ -6,13 +6,18 @@ The Python subsystem provides machine learning, AST analysis, and heuristic inte
 
 ```
 python/
-├── core/           # Entry points: daemon, main IPC loop
-├── services/       # Analytics, scanning, pattern matching
-├── brain/
-│   ├── parser/     # AST parsing engine
-│   ├── embeddings/ # sqlite-vec vector storage
-│   └── heuristics/ # Cyclomatic complexity, debt analysis
-└── tests/          # Unit and integration tests
+├── brain/            # AST parsing, visitors, analyzers
+│   ├── parser/       # Core parsing engine
+│   ├── embeddings/   # sqlite-vec vector storage
+│   └── heuristics/   # Cyclomatic complexity, debt analysis
+├── analysis/         # Static analysis: metrics, dependencies, profiling, type checking
+├── ml/               # ML pipelines, metric pipelines, developer card generation
+├── core/             # Entry points, async runtime, config, logging, plugin management
+├── services/         # Business logic: reports, templates, formatting, workflows
+├── infra/            # Infrastructure: ORM, caching, queues, i18n, schema validation
+├── tests/            # Unit and integration tests
+├── __init__.py
+└── README.md
 ```
 
 ## Running
