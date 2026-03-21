@@ -62,6 +62,14 @@ error.log
 # Brain / temp
 /brain/
 
+# Agents / AI config
+.agents/
+.gemini/
+_agents/
+
+# Documentation (kept local)
+docs/
+
 # Misc
 *.bak
 *.tmp
