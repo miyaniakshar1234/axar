@@ -1,7 +1,8 @@
-use crate::storage::db::Database;
+use crate::db::Database;
 use rayon::prelude::*;
 use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
+use crate::engine::scanner::detection_rules;
 
 /// Titan Discovery Engine (Rust Component)
 /// Orchestrates parallel project detection using Rayon thread pools.
@@ -15,21 +16,27 @@ impl DiscoveryEngine {
     }
 
     pub fn run(&self, db: &Database) -> usize {
-        // Parallel traversal using Rayon (Parallelengine.md Part Four)
+        // Parallel traversal using Rayon mapped into native Zig execution blocks via C-ABI
+        let rules = detection_rules();
         let found_projects: Vec<(String, String, String)> = self.roots
             .par_iter()
             .flat_map(|root| {
-                WalkDir::new(root)
-                    .max_depth(5) // Performance optimization for first-pass discovery
-                    .into_iter()
-                    .filter_entry(|e| !is_ignored(e))
-                    .filter_map(|e| e.ok())
-                    .filter(|e| is_project_root(e.path()))
-                    .map(|e| {
-                        let path = e.path().parent().unwrap_or(e.path());
-                        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("unknown");
-                        let lang = detect_lang(e.path());
-                        (name.to_string(), path.to_str().unwrap_or("").to_string(), lang)
+                let entries = crate::engine::crawler::crawler_invoke(root);
+                
+                entries.into_iter()
+                    .filter(|e| !is_ignored_str(&e.path))
+                    .filter_map(|e| -> Option<(String, String, String)> {
+                        let path = Path::new(&e.path);
+                        if let Some(file_name) = path.file_name().and_then(|n| n.to_str()) {
+                            for rule in &rules {
+                                if rule.marker_file.replace("*", "") == file_name || (rule.marker_file.starts_with('*') && file_name.ends_with(&rule.marker_file[1..])) {
+                                    let parent = path.parent().unwrap_or(path);
+                                    let name = parent.file_name().and_then(|n| n.to_str()).unwrap_or("unknown");
+                                    return Some((name.to_string(), parent.to_str().unwrap_or("").to_string(), rule.language.to_string()));
+                                }
+                            }
+                        }
+                        None
                     })
                     .collect::<Vec<_>>()
             })
@@ -37,7 +44,7 @@ impl DiscoveryEngine {
 
         let count = found_projects.len();
         for (name, path, lang) in found_projects {
-            let _ = db.insert_project(&path, &name, &lang);
+            let _ = db.insert_project(path.as_str(), name.as_str(), lang.as_str());
         }
         count
     }
@@ -50,20 +57,6 @@ fn is_ignored(entry: &walkdir::DirEntry) -> bool {
          .unwrap_or(false)
 }
 
-fn is_project_root(path: &Path) -> bool {
-    const MARKERS: &[&str] = &["Cargo.toml", "package.json", "go.mod", "requirements.txt", "pyproject.toml"];
-    path.file_name()
-        .and_then(|n| n.to_str())
-        .map(|s| MARKERS.contains(&s))
-        .unwrap_or(false)
-}
-
-fn detect_lang(path: &Path) -> String {
-    match path.file_name().and_then(|n| n.to_str()) {
-        Some("Cargo.toml") => "Rust".to_string(),
-        Some("package.json") => "JavaScript/TypeScript".to_string(),
-        Some("go.mod") => "Go".to_string(),
-        Some("requirements.txt") | Some("pyproject.toml") => "Python".to_string(),
-        _ => "Unknown".to_string(),
-    }
+fn is_ignored_str(path: &str) -> bool {
+    path.contains("/.") || path.contains("\\.") || path.contains("node_modules") || path.contains("target") || path.contains("vendor")
 }

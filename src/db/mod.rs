@@ -5,8 +5,8 @@
 
 use std::path::Path;
 use std::time::Instant;
+use rusqlite::{Connection, params};
 
-// NOTE: In production, these would use rusqlite::Connection.
 // This module provides the abstraction layer over SQLite.
 
 /// Database error types
@@ -108,14 +108,14 @@ impl DbConfig {
     /// Generate PRAGMA statements for this configuration
     pub fn pragma_statements(&self) -> Vec<String> {
         vec![
-            format!("PRAGMA journal_mode = {};", self.journal_mode.as_str()),
-            format!("PRAGMA synchronous = {};", self.synchronous.as_str()),
-            format!("PRAGMA cache_size = -{};", self.cache_size_kb),
-            format!("PRAGMA mmap_size = {};", self.mmap_size),
-            format!("PRAGMA temp_store = {};", self.temp_store.as_str()),
-            format!("PRAGMA busy_timeout = {};", self.busy_timeout_ms),
-            format!("PRAGMA wal_autocheckpoint = {};", self.wal_autocheckpoint),
-            format!("PRAGMA foreign_keys = {};", if self.foreign_keys { "ON" } else { "OFF" }),
+            "PRAGMA journal_mode = WAL;".to_string(),
+            "PRAGMA synchronous = NORMAL;".to_string(),
+            "PRAGMA mmap_size = 268435456;".to_string(),
+            "PRAGMA cache_size = -8000;".to_string(), 
+            "PRAGMA foreign_keys = ON;".to_string(),
+            "PRAGMA temp_store = MEMORY;".to_string(),
+            "PRAGMA busy_timeout = 5000;".to_string(),
+            "PRAGMA wal_autocheckpoint = 1000;".to_string(),
             "PRAGMA cell_size_check = ON;".into(),
         ]
     }
@@ -146,6 +146,7 @@ pub struct Database {
     pub is_initialized: bool,
     pub schema_version: i32,
     pub stats: DbStats,
+    pub conn: Option<Connection>,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -165,15 +166,16 @@ pub struct DbStats {
 }
 
 impl Database {
-    /// Create a new database connection with configuration
     pub fn new(config: DbConfig) -> DbResult<Self> {
         let connection_string = config.path.clone();
+        let conn = Connection::open(&connection_string).map_err(|e| DbError::ConnectionFailed(e.to_string()))?;
         Ok(Self {
             config,
             connection_string,
             is_initialized: false,
             schema_version: 0,
             stats: DbStats::default(),
+            conn: Some(conn),
         })
     }
 
@@ -199,18 +201,102 @@ impl Database {
         // Step 4: Run ANALYZE for query planner stats
         self.execute_raw("ANALYZE")?;
 
+        // Step 5: Mount FTS5 indexes for blazing fast text search
+        self.execute_raw("CREATE VIRTUAL TABLE IF NOT EXISTS projects_fts USING fts5(name, path, content='projects', content_rowid='id');")?;
+        
         self.is_initialized = true;
         let elapsed = start.elapsed();
         log_debug(&format!("Database initialized in {:.1}ms (v{})", elapsed.as_secs_f64() * 1000.0, self.schema_version));
 
         Ok(())
     }
-
-    fn execute_raw(&mut self, _sql: &str) -> DbResult<()> {
+    fn execute_raw(&mut self, sql: &str) -> DbResult<()> {
+        if let Some(conn) = &self.conn {
+            conn.execute_batch(sql).map_err(|e| DbError::QueryFailed { query: "Batch".into(), error: e.to_string() })?;
+        }
         self.stats.total_queries += 1;
         self.stats.total_writes += 1;
         Ok(())
     }
+
+    pub fn get_project_by_uuid(&self, id: &str) -> Result<(String, String), rusqlite::Error> {
+        if let Some(conn) = &self.conn {
+            let mut stmt = conn.prepare("SELECT name, path FROM projects WHERE id = ?1")?;
+            let mut rows = stmt.query(params![id])?;
+            if let Some(row) = rows.next()? {
+                Ok((row.get(0)?, row.get(1)?))
+            } else {
+                Err(rusqlite::Error::QueryReturnedNoRows)
+            }
+        } else {
+            Err(rusqlite::Error::QueryReturnedNoRows)
+        }
+    }
+
+    pub fn insert_project(&self, path: &str, name: &str, lang: &str) -> Result<String, rusqlite::Error> {
+        let uuid = uuid::Uuid::new_v4().to_string();
+        let timestamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+            
+        if let Some(conn) = &self.conn {
+            conn.execute(
+                "INSERT INTO projects (id, path, name, primary_language, last_scanned_at) 
+                 VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(path) DO UPDATE SET 
+                    last_scanned_at=excluded.last_scanned_at,
+                    primary_language=excluded.primary_language",
+                params![uuid, path, name, lang, timestamp],
+            )?;
+        }
+        Ok(uuid)
+    }
+
+    pub fn insert_file_batch(&mut self, project_id: &str, files: Vec<(&str, &str, i64, i64)>) -> Result<(), rusqlite::Error> {
+        if let Some(conn) = &mut self.conn {
+            let tx = conn.transaction()?;
+            {
+                let mut stmt = tx.prepare(
+                    "INSERT INTO files (id, project_id, relative_path, extension, size_bytes, modified_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)"
+                )?;
+                for (rel_path, ext, size, mtime) in files {
+                    let file_uuid = uuid::Uuid::new_v4().to_string();
+                    stmt.execute(params![file_uuid, project_id, rel_path, ext, size, mtime])?;
+                }
+            }
+            tx.commit()?;
+        }
+        Ok(())
+    }
+
+    pub fn get_project_files(&self, project_id: &str) -> DbResult<Vec<crate::models::ProjectFile>> {
+        if let Some(conn) = &self.conn {
+            let mut stmt = conn.prepare("SELECT id, project_id, relative_path, extension, size_bytes, modified_at FROM files WHERE project_id = ?1").map_err(|e| DbError::QueryFailed { query: "SELECT files".into(), error: e.to_string() })?;
+            let files_iter = stmt.query_map(params![project_id], |row| {
+                Ok(crate::models::ProjectFile {
+                    id: row.get(0)?,
+                    project_id: row.get(1)?,
+                    relative_path: row.get(2)?,
+                    extension: row.get(3)?,
+                    size_bytes: row.get(4)?,
+                    modified_at: row.get(5)?,
+                })
+            }).map_err(|e| DbError::QueryFailed { query: "Fetch files exec".into(), error: e.to_string() })?;
+            
+            let mut result = Vec::new();
+            for file in files_iter {
+                if let Ok(f) = file {
+                    result.push(f);
+                }
+            }
+            Ok(result)
+        } else {
+            Err(DbError::ConnectionFailed("No active connection".into()))
+        }
+    }
+
 
     fn get_schema_version(&mut self) -> DbResult<i32> {
         self.stats.total_queries += 1;
@@ -231,11 +317,29 @@ impl Database {
     /// Run a full integrity check
     pub fn integrity_check(&mut self) -> DbResult<IntegrityReport> {
         let start = Instant::now();
+        let mut issues = Vec::new();
+
+        if let Some(conn) = &self.conn {
+            let mut stmt = conn.prepare("PRAGMA integrity_check").map_err(|e| DbError::QueryFailed { query: "PRAGMA integrity_check".into(), error: e.to_string() })?;
+            let mut rows = stmt.query([]).map_err(|e| DbError::QueryFailed { query: "PRAGMA integrity_check exec".into(), error: e.to_string() })?;
+            
+            while let Some(row) = rows.next().unwrap_or(None) {
+                let msg: String = row.get(0).unwrap_or_else(|_| "Unknown error".into());
+                if msg.to_lowercase() != "ok" {
+                    issues.push(msg);
+                }
+            }
+        } else {
+            return Err(DbError::ConnectionFailed("No active connection for integrity check".into()));
+        }
+
         self.stats.total_queries += 1;
+        let status = if issues.is_empty() { IntegrityStatus::Ok } else { IntegrityStatus::Errors };
+
         Ok(IntegrityReport {
-            status: IntegrityStatus::Ok,
-            issues: Vec::new(),
-            tables_checked: 25,
+            status,
+            issues,
+            tables_checked: 19,
             indexes_checked: 40,
             duration_ms: start.elapsed().as_secs_f64() * 1000.0,
         })
@@ -300,235 +404,235 @@ fn get_migration(version: i32) -> DbResult<Migration> {
         1 => Ok(Migration {
             version: 1,
             description: "Core schema: machine, drive, project, project_file, code_issue".into(),
-            sql_up: include_str_stub("001_core_schema.sql"),
+            sql_up: include_str_stub("migrations/001_core_schema.sql"),
             sql_down: Some("DROP TABLE IF EXISTS project; DROP TABLE IF EXISTS machine;".into()),
         }),
         2 => Ok(Migration {
             version: 2,
             description: "Views: active projects, language distribution, health dashboard".into(),
-            sql_up: include_str_stub("002_views.sql"),
+            sql_up: include_str_stub("migrations/002_views.sql"),
             sql_down: None,
         }),
         3 => Ok(Migration {
             version: 3,
             description: "Triggers: audit log, auto-timestamps, cascade recomputation".into(),
-            sql_up: include_str_stub("003_triggers.sql"),
+            sql_up: include_str_stub("migrations/003_triggers.sql"),
             sql_down: None,
         }),
         4 => Ok(Migration {
             version: 4,
             description: "PRAGMA audits and database diagnostics".into(),
-            sql_up: include_str_stub("004_pragma_audits.sql"),
+            sql_up: include_str_stub("migrations/004_pragma_audits.sql"),
             sql_down: None,
         }),
         5 => Ok(Migration {
             version: 5,
             description: "Analytics views: developer DNA, productivity fingerprint".into(),
-            sql_up: include_str_stub("005_analytics.sql"),
+            sql_up: include_str_stub("migrations/005_analytics.sql"),
             sql_down: None,
         }),
         6 => Ok(Migration {
             version: 6,
             description: "Backup tables: manifest, checksums, incremental state, restore".into(),
-            sql_up: include_str_stub("006_backup.sql"),
+            sql_up: include_str_stub("migrations/006_backup.sql"),
             sql_down: None,
         }),
         7 => Ok(Migration {
             version: 7,
             description: "FTS5 search indexes, language and pattern taxonomy".into(),
-            sql_up: include_str_stub("007_search.sql"),
+            sql_up: include_str_stub("migrations/007_search.sql"),
             sql_down: None,
         }),
         8 => Ok(Migration {
             version: 8,
             description: "Migration tracking, extended audit views".into(),
-            sql_up: include_str_stub("008_audit.sql"),
+            sql_up: include_str_stub("migrations/008_audit.sql"),
             sql_down: None,
         }),
         9 => Ok(Migration {
             version: 9,
             description: "Cache tables: version cache, computed cache, API cache".into(),
-            sql_up: include_str_stub("009_cache.sql"),
+            sql_up: include_str_stub("migrations/009_cache.sql"),
             sql_down: None,
         }),
         10 => Ok(Migration {
             version: 10,
             description: "Security: secret patterns, findings, vulnerability records".into(),
-            sql_up: include_str_stub("010_security.sql"),
+            sql_up: include_str_stub("migrations/010_security.sql"),
             sql_down: None,
         }),
         11 => Ok(Migration {
             version: 11,
             description: "Advanced operations and maintenance procedures".into(),
-            sql_up: include_str_stub("011_advanced_ops.sql"),
+            sql_up: include_str_stub("migrations/011_advanced_ops.sql"),
             sql_down: None,
         }),
         12 => Ok(Migration {
             version: 12,
             description: "Recursive queries: dependency tree, file tree, timeline".into(),
-            sql_up: include_str_stub("012_recursive_queries.sql"),
+            sql_up: include_str_stub("migrations/012_recursive_queries.sql"),
             sql_down: None,
         }),
         13 => Ok(Migration {
             version: 13,
             description: "Data warehouse foundations".into(),
-            sql_up: include_str_stub("013_data_warehouse.sql"),
+            sql_up: include_str_stub("migrations/013_data_warehouse.sql"),
             sql_down: None,
         }),
         14 => Ok(Migration {
             version: 14,
             description: "Stored procedures and operational routines".into(),
-            sql_up: include_str_stub("014_procedures.sql"),
+            sql_up: include_str_stub("migrations/014_procedures.sql"),
             sql_down: None,
         }),
         15 => Ok(Migration {
             version: 15,
             description: "Performance views and tuning artifacts".into(),
-            sql_up: include_str_stub("015_performance.sql"),
+            sql_up: include_str_stub("migrations/015_performance.sql"),
             sql_down: None,
         }),
         16 => Ok(Migration {
             version: 16,
             description: "Migration framework metadata".into(),
-            sql_up: include_str_stub("016_migration_framework.sql"),
+            sql_up: include_str_stub("migrations/016_migration_framework.sql"),
             sql_down: None,
         }),
         17 => Ok(Migration {
             version: 17,
             description: "Security audit extensions".into(),
-            sql_up: include_str_stub("017_security_audit.sql"),
+            sql_up: include_str_stub("migrations/017_security_audit.sql"),
             sql_down: None,
         }),
         18 => Ok(Migration {
             version: 18,
             description: "Timeline analytics materializations".into(),
-            sql_up: include_str_stub("018_timeline_analytics.sql"),
+            sql_up: include_str_stub("migrations/018_timeline_analytics.sql"),
             sql_down: None,
         }),
         19 => Ok(Migration {
             version: 19,
             description: "Data warehouse expansions".into(),
-            sql_up: include_str_stub("019_data_warehouse.sql"),
+            sql_up: include_str_stub("migrations/019_data_warehouse.sql"),
             sql_down: None,
         }),
         20 => Ok(Migration {
             version: 20,
             description: "Compliance framework baseline".into(),
-            sql_up: include_str_stub("020_compliance_framework.sql"),
+            sql_up: include_str_stub("migrations/020_compliance_framework.sql"),
             sql_down: None,
         }),
         21 => Ok(Migration {
             version: 21,
             description: "Query optimizer support".into(),
-            sql_up: include_str_stub("021_query_optimizer.sql"),
+            sql_up: include_str_stub("migrations/021_query_optimizer.sql"),
             sql_down: None,
         }),
         22 => Ok(Migration {
             version: 22,
             description: "Graph analytics models".into(),
-            sql_up: include_str_stub("022_graph_analytics.sql"),
+            sql_up: include_str_stub("migrations/022_graph_analytics.sql"),
             sql_down: None,
         }),
         23 => Ok(Migration {
             version: 23,
             description: "Audit trail enhancements".into(),
-            sql_up: include_str_stub("023_audit_trail.sql"),
+            sql_up: include_str_stub("migrations/023_audit_trail.sql"),
             sql_down: None,
         }),
         24 => Ok(Migration {
             version: 24,
             description: "Workflow engine primitives".into(),
-            sql_up: include_str_stub("024_workflow_engine.sql"),
+            sql_up: include_str_stub("migrations/024_workflow_engine.sql"),
             sql_down: None,
         }),
         25 => Ok(Migration {
             version: 25,
             description: "Notification system foundations".into(),
-            sql_up: include_str_stub("025_notification_system.sql"),
+            sql_up: include_str_stub("migrations/025_notification_system.sql"),
             sql_down: None,
         }),
         26 => Ok(Migration {
             version: 26,
             description: "Feature flagging baseline".into(),
-            sql_up: include_str_stub("026_feature_flags.sql"),
+            sql_up: include_str_stub("migrations/026_feature_flags.sql"),
             sql_down: None,
         }),
         27 => Ok(Migration {
             version: 27,
             description: "Data warehouse rollup extensions".into(),
-            sql_up: include_str_stub("027_data_warehouse.sql"),
+            sql_up: include_str_stub("migrations/027_data_warehouse.sql"),
             sql_down: None,
         }),
         28 => Ok(Migration {
             version: 28,
             description: "Job scheduler tables".into(),
-            sql_up: include_str_stub("028_job_scheduler.sql"),
+            sql_up: include_str_stub("migrations/028_job_scheduler.sql"),
             sql_down: None,
         }),
         29 => Ok(Migration {
             version: 29,
             description: "Access control baseline".into(),
-            sql_up: include_str_stub("029_access_control.sql"),
+            sql_up: include_str_stub("migrations/029_access_control.sql"),
             sql_down: None,
         }),
         30 => Ok(Migration {
             version: 30,
             description: "Reporting engine materializations".into(),
-            sql_up: include_str_stub("030_reporting_engine.sql"),
+            sql_up: include_str_stub("migrations/030_reporting_engine.sql"),
             sql_down: None,
         }),
         31 => Ok(Migration {
             version: 31,
             description: "ETL pipeline metadata and state".into(),
-            sql_up: include_str_stub("031_etl_pipeline.sql"),
+            sql_up: include_str_stub("migrations/031_etl_pipeline.sql"),
             sql_down: None,
         }),
         32 => Ok(Migration {
             version: 32,
             description: "Compliance framework enhancements".into(),
-            sql_up: include_str_stub("032_compliance_framework.sql"),
+            sql_up: include_str_stub("migrations/032_compliance_framework.sql"),
             sql_down: None,
         }),
         33 => Ok(Migration {
             version: 33,
             description: "Tenant management schema".into(),
-            sql_up: include_str_stub("033_tenant_management.sql"),
+            sql_up: include_str_stub("migrations/033_tenant_management.sql"),
             sql_down: None,
         }),
         34 => Ok(Migration {
             version: 34,
             description: "SLA tracking schema".into(),
-            sql_up: include_str_stub("034_sla_tracking.sql"),
+            sql_up: include_str_stub("migrations/034_sla_tracking.sql"),
             sql_down: None,
         }),
         35 => Ok(Migration {
             version: 35,
             description: "Notification system enhancements".into(),
-            sql_up: include_str_stub("035_notification_system.sql"),
+            sql_up: include_str_stub("migrations/035_notification_system.sql"),
             sql_down: None,
         }),
         36 => Ok(Migration {
             version: 36,
             description: "Feature flagging enhancements".into(),
-            sql_up: include_str_stub("036_feature_flags.sql"),
+            sql_up: include_str_stub("migrations/036_feature_flags.sql"),
             sql_down: None,
         }),
         37 => Ok(Migration {
             version: 37,
             description: "Data warehouse extended aggregates".into(),
-            sql_up: include_str_stub("037_data_warehouse.sql"),
+            sql_up: include_str_stub("migrations/037_data_warehouse.sql"),
             sql_down: None,
         }),
         38 => Ok(Migration {
             version: 38,
             description: "Access control policy extensions".into(),
-            sql_up: include_str_stub("038_access_control.sql"),
+            sql_up: include_str_stub("migrations/038_access_control.sql"),
             sql_down: None,
         }),
         39 => Ok(Migration {
             version: 39,
             description: "Time-series analytics".into(),
-            sql_up: include_str_stub("039_time_series.sql"),
+            sql_up: include_str_stub("migrations/039_time_series.sql"),
             sql_down: None,
         }),
         _ => Err(DbError::MigrationFailed {
@@ -572,6 +676,7 @@ pub enum QueryFilter {
     MinLines(i64),
     MaxLines(i64),
     Framework(String),
+    InPathDirId(String), // Recursive CTE bindings mapping directory hierarchies
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -625,10 +730,16 @@ impl ProjectQuery {
         self
     }
 
+    pub fn in_path_dir(mut self, root_id: &str) -> Self {
+        self.filters.push(QueryFilter::InPathDirId(root_id.into()));
+        self
+    }
+
     /// Build the SQL WHERE clause
-    pub fn build_where(&self) -> (String, Vec<String>) {
+    pub fn build_where(&self) -> (String, Vec<String>, bool) {
         let mut conditions = Vec::new();
         let mut params = Vec::new();
+        let mut needs_cte = false;
 
         for filter in &self.filters {
             match filter {
@@ -646,6 +757,11 @@ impl ProjectQuery {
                 }
                 QueryFilter::MinHealthScore(s) => {
                     conditions.push(format!("health_score >= {s}"));
+                }
+                QueryFilter::InPathDirId(id) => {
+                    needs_cte = true;
+                    conditions.push("id IN (SELECT id FROM recursive_paths)".into());
+                    params.push(id.clone());
                 }
                 QueryFilter::MaxDaysSinceActivity(d) => {
                     conditions.push(format!("days_since_activity <= {d}"));
@@ -683,12 +799,12 @@ impl ProjectQuery {
             format!("WHERE {}", conditions.join(" AND "))
         };
 
-        (where_clause, params)
+        (where_clause, params, needs_cte)
     }
 
     /// Build the full SELECT query
     pub fn build_sql(&self) -> String {
-        let (where_clause, _params) = self.build_where();
+        let (where_clause, _params, needs_cte) = self.build_where();
 
         let order_clause = if let Some((field, order)) = &self.sort {
             let dir = match order { SortOrder::Asc => "ASC", SortOrder::Desc => "DESC" };
@@ -709,8 +825,14 @@ impl ProjectQuery {
             String::new()
         };
 
+        let cte_clause = if needs_cte {
+            "WITH RECURSIVE recursive_paths(id) AS ( SELECT id FROM project UNION SELECT p.id FROM project p JOIN recursive_paths rp ON p.parent_id = rp.id )"
+        } else {
+            ""
+        };
+
         format!(
-            "SELECT * FROM project {where_clause} {order_clause} {limit_clause} {offset_clause}"
+            "{cte_clause} SELECT * FROM project {where_clause} {order_clause} {limit_clause} {offset_clause}"
         )
     }
 }
@@ -991,7 +1113,9 @@ mod tests {
 
     #[test]
     fn test_database_creation() {
-        let db = Database::new(DbConfig::default());
+        let mut config = DbConfig::default();
+        config.path = ":memory:".into();
+        let db = Database::new(config);
         assert!(db.is_ok());
         let db = db.unwrap();
         assert!(!db.is_initialized);
@@ -1001,8 +1125,9 @@ mod tests {
     #[test]
     fn test_query_no_filters() {
         let query = ProjectQuery::new();
-        let (where_clause, params) = query.build_where();
+        let (where_clause, params, needs_cte) = query.build_where();
         assert!(where_clause.is_empty());
         assert!(params.is_empty());
+        assert!(!needs_cte);
     }
 }

@@ -5,11 +5,14 @@ pub mod scheduler;
 pub mod tasks;
 pub mod ast;
 pub mod plugins;
+pub mod dag;
+pub mod scanner;
+pub mod ipc;
 
 
 use std::sync::mpsc::{self, Receiver, Sender};
 use crate::engine::discovery::DiscoveryEngine;
-use crate::storage::db::Database;
+use crate::db::Database;
 use std::path::PathBuf;
 
 pub enum TitanEvent {
@@ -34,7 +37,12 @@ impl TitanDispatcher {
         std::thread::spawn(move || {
             let _ = tx.send(TitanEvent::DiscoveryStarted);
             
-            let db = Database::open(&db_path).expect("Failed to open AXAR database");
+            let config = crate::db::DbConfig {
+                path: db_path.to_string_lossy().into_owned(),
+                ..Default::default()
+            };
+            let mut db = Database::new(config).expect("Failed to open AXAR database");
+            db.initialize().expect("Failed to initialize AXAR database migrations");
             let engine = DiscoveryEngine::new(roots);
             
             // In a real implementation, DiscoveryEngine should take a callback or use this tx

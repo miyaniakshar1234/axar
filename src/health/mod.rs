@@ -225,12 +225,13 @@ impl HealthScorer {
     }
 
     pub fn update(&mut self, name: &str, score: f64, message: &str) {
+        let mut alert_to_add = None;
         if let Some(check) = self.checks.iter_mut().find(|c| c.name == name) {
             check.update(score, message);
 
             // Generate alert if critical
             if check.is_critical() {
-                self.add_alert(HealthAlert {
+                alert_to_add = Some(HealthAlert {
                     component: check.name.clone(),
                     category: check.category.clone(),
                     severity: check.status.clone(),
@@ -239,6 +240,10 @@ impl HealthScorer {
                     timestamp: Instant::now(),
                 });
             }
+        }
+        
+        if let Some(alert) = alert_to_add {
+            self.add_alert(alert);
         }
     }
 

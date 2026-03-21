@@ -100,7 +100,9 @@ pub struct ProjectExport {
     pub tags: Vec<String>,
 }
 
-#[derive(Debug, Clone)]
+use serde::Serialize;
+
+#[derive(Debug, Clone, Serialize)]
 pub struct LanguageExport {
     pub name: String,
     pub files: u32,
@@ -110,7 +112,7 @@ pub struct LanguageExport {
 }
 
 /// A developer profile for export
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct ProfileExport {
     pub name: String,
     pub title: String,
@@ -390,66 +392,73 @@ impl CsvExporter {
 // HTML Exporter
 // ============================================================================
 
+use tera::{Tera, Context};
+
 pub struct HtmlExporter;
 
 impl HtmlExporter {
     pub fn export_profile(profile: &ProfileExport) -> String {
-        let mut html = String::new();
-        html.push_str("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n");
-        html.push_str("  <meta charset=\"UTF-8\">\n");
-        html.push_str("  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n");
-        html.push_str(&format!("  <title>{} - Developer Card</title>\n", escape_html(&profile.name)));
-        html.push_str("  <style>\n");
-        html.push_str("    * { margin: 0; padding: 0; box-sizing: border-box; }\n");
-        html.push_str("    body { font-family: 'Inter', system-ui, sans-serif; background: #0D1117; color: #E6EDF3; }\n");
-        html.push_str("    .card { max-width: 600px; margin: 2rem auto; padding: 2rem; border-radius: 16px;\n");
-        html.push_str("            background: linear-gradient(135deg, #0D1117, #161B22);\n");
-        html.push_str("            border: 1px solid rgba(0, 255, 163, 0.2); }\n");
-        html.push_str("    .name { font-size: 1.5rem; font-weight: 700; }\n");
-        html.push_str("    .title { color: #7D8590; font-size: 0.9rem; margin-top: 4px; }\n");
-        html.push_str("    .stats { display: flex; gap: 2rem; margin: 1.5rem 0; }\n");
-        html.push_str("    .stat-value { font-size: 1.5rem; font-weight: 700; color: #00FFA3; }\n");
-        html.push_str("    .stat-label { font-size: 0.75rem; color: #7D8590; }\n");
-        html.push_str("    .lang { margin: 0.5rem 0; }\n");
-        html.push_str("    .lang-name { font-weight: 500; display: inline-block; width: 100px; }\n");
-        html.push_str("    .bar-bg { display: inline-block; width: 250px; height: 8px; background: #21262D; border-radius: 4px; }\n");
-        html.push_str("    .bar-fill { height: 100%; border-radius: 4px; }\n");
-        html.push_str("    .footer { margin-top: 1.5rem; font-size: 0.75rem; color: #7D8590; }\n");
-        html.push_str("  </style>\n</head>\n<body>\n");
-        html.push_str("  <div class=\"card\">\n");
-        html.push_str(&format!("    <div class=\"name\">{}</div>\n", escape_html(&profile.name)));
-        html.push_str(&format!("    <div class=\"title\">{}</div>\n", escape_html(&profile.title)));
+        let template = r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{ profile.name }} - Developer Card</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: 'Inter', system-ui, sans-serif; background: {{ bg_deep }}; color: {{ text_primary }}; }
+    .card { max-width: 600px; margin: 2rem auto; padding: 2rem; border-radius: 16px;
+            background: linear-gradient(135deg, {{ bg_deep }}, {{ bg_surface }});
+            border: 1px solid rgba(0, 255, 163, 0.2); }
+    .name { font-size: 1.5rem; font-weight: 700; color: {{ text_primary }}; }
+    .title { color: {{ text_muted }}; font-size: 0.9rem; margin-top: 4px; }
+    .stats { display: flex; gap: 2rem; margin: 1.5rem 0; }
+    .stat-value { font-size: 1.5rem; font-weight: 700; color: {{ accent }}; }
+    .stat-label { font-size: 0.75rem; color: {{ text_muted }}; }
+    .lang { margin: 0.5rem 0; }
+    .lang-name { font-weight: 500; display: inline-block; width: 100px; }
+    .bar-bg { display: inline-block; width: 250px; height: 8px; background: {{ bar_bg }}; border-radius: 4px; }
+    .bar-fill { height: 100%; border-radius: 4px; }
+    .footer { margin-top: 1.5rem; font-size: 0.75rem; color: {{ text_muted }}; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="name">{{ profile.name }}</div>
+    <div class="title">{{ profile.title }}</div>
+    <div class="stats">
+      <div><div class="stat-value">{{ total_projects }}</div><div class="stat-label">Projects</div></div>
+      <div><div class="stat-value">{{ total_lines }}</div><div class="stat-label">Lines</div></div>
+      <div><div class="stat-value">{{ overall_score }}</div><div class="stat-label">Score</div></div>
+    </div>
+    {% for lang in profile.languages %}
+    <div class="lang">
+        <span class="lang-name">{{ lang.name }}</span>
+        <span class="bar-bg"><span class="bar-fill" style="width:{{ lang.percentage }}%; background:{{ lang.color_hex }}"></span></span>
+        {{ lang.percentage | round(method="ceil") }}%
+    </div>
+    {% endfor %}
+    <div class="footer">Generated {{ profile.generated_at }} &middot; axar</div>
+  </div>
+</body>
+</html>"#;
 
-        // Stats
-        html.push_str("    <div class=\"stats\">\n");
-        let stats = [
-            ("Projects", format!("{}", profile.total_projects)),
-            ("Lines", format_number(profile.total_lines)),
-            ("Score", format!("{:.0}", profile.overall_score)),
-        ];
-        for (label, value) in stats {
-            html.push_str(&format!(
-                "      <div><div class=\"stat-value\">{}</div><div class=\"stat-label\">{}</div></div>\n",
-                value, label,
-            ));
-        }
-        html.push_str("    </div>\n");
-
-        // Languages
-        for lang in &profile.languages {
-            let width = format!("{:.1}%", lang.percentage);
-            html.push_str(&format!(
-                "    <div class=\"lang\"><span class=\"lang-name\">{}</span>\
-                 <span class=\"bar-bg\"><span class=\"bar-fill\" \
-                 style=\"width:{}; background:{}\"></span></span> {}</div>\n",
-                lang.name, width, lang.color_hex, width,
-            ));
-        }
-
-        html.push_str(&format!("    <div class=\"footer\">Generated {} · axar</div>\n", profile.generated_at));
-        html.push_str("  </div>\n</body>\n</html>");
-
-        html
+        let mut context = Context::new();
+        context.insert("profile", profile);
+        context.insert("total_projects", &profile.total_projects.to_string());
+        context.insert("total_lines", &crate::export::format_number(profile.total_lines));
+        context.insert("overall_score", &format!("{:.0}", profile.overall_score));
+        
+        // Dynamic colors supporting task 355
+        context.insert("bg_deep", "#0D1117");
+        context.insert("bg_surface", "#161B22");
+        context.insert("text_primary", "#E6EDF3");
+        context.insert("text_muted", "#7D8590");
+        context.insert("bar_bg", "#21262D");
+        context.insert("accent", "#00FFA3");
+        
+        Tera::one_off(template, &context, true)
+            .unwrap_or_else(|e| format!("HTML Template Rendering Error: {}", e))
     }
 }
 

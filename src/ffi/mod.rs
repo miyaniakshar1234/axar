@@ -21,7 +21,3 @@ pub struct ScanCommand {
     pub depth_limit: u32,
 }
 
-extern "C" {
-    pub fn titan_crawl(start_path: *const u8, start_path_len: usize, callback: extern "C" fn(FsEntry));
-    pub fn free_zig_arena();
-}

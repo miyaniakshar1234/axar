@@ -32,6 +32,8 @@ tree-sitter-go = "0.20"
 tree-sitter-c = "0.20"
 tree-sitter-cpp = "0.20"
 tree-sitter-java = "0.20"
-mlua = { version = "0.9", features = ["lua54", "vendored", "serialize"] }
+mlua = { version = "0.9", features = ["lua54", "vendored", "serialize", "async"] }
 serde_json = "1.0.149"
 chrono = "0.4.44"
+serde_bytes = "0.11.19"
+tera = "1.20.1"

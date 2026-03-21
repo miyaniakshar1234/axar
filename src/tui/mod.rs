@@ -12,11 +12,15 @@ use ratatui::{
     Terminal,
 };
 use std::sync::mpsc::Receiver;
+use sysinfo::Disks;
+use crate::theme::{AxarPalette, progress_bar};
 
 pub struct Dashboard {
     pub flash_active: bool,
     pub projects: Vec<(String, String)>,
     pub rx: Option<Receiver<TitanEvent>>,
+    pub disks: Disks,
+    pub logs: Vec<String>,
 }
 
 impl Dashboard {
@@ -25,7 +29,16 @@ impl Dashboard {
             flash_active: false,
             projects: Vec::new(),
             rx,
+            disks: Disks::new_with_refreshed_list(),
+            logs: Vec::new(),
         }
+    }
+
+    pub fn push_log(&mut self, log: String) {
+        if self.logs.len() > 50 {
+            self.logs.remove(0);
+        }
+        self.logs.push(log);
     }
 
     pub fn update(&mut self) {
@@ -48,6 +61,11 @@ impl Dashboard {
                 }
             }
         }
+        
+        self.disks.refresh_list();
+        for disk in self.disks.list_mut() {
+            disk.refresh();
+        }
     }
 
     pub fn draw<B: Backend>(&self, terminal: &mut Terminal<B>) -> std::io::Result<()> {
@@ -62,9 +80,9 @@ impl Dashboard {
                 .split(f.size());
 
             // Header (Titan Aura)
-            let header_color = if self.flash_active { Color::White } else { Color::Rgb(30, 40, 90) };
+            let header_color = if self.flash_active { Color::White } else { AxarPalette::PRIMARY.into() };
             f.render_widget(
-                GradientBorder::new(" AXAR  ·  SYSTEM STATUS ", vec![header_color, Color::Rgb(10, 14, 39)]),
+                GradientBorder::new(" AXAR  ·  SYSTEM STATUS ", vec![header_color, AxarPalette::BG_DEEP.into()]),
                 chunks[0],
             );
 
@@ -81,26 +99,44 @@ impl Dashboard {
                 .split(body_chunks[0]);
 
             f.render_widget(
-                GradientBorder::new(" PROJECT PULSE ", vec![Color::Rgb(0, 150, 255), Color::Rgb(10, 14, 39)]),
+                GradientBorder::new(" PROJECT PULSE ", vec![AxarPalette::SECONDARY.into(), AxarPalette::BG_DEEP.into()]),
                 left_chunks[0],
             );
             
             let inner_rect_pulse = centered_rect(left_chunks[0], 90, 80);
             f.render_widget(
-                BrailleChart { data: vec![0.1, 0.5, 0.3, 0.8, 0.4, 0.9, 0.2], color: Color::Rgb(0, 255, 127) },
+                BrailleChart { data: vec![0.1, 0.5, 0.3, 0.8, 0.4, 0.9, 0.2], color: AxarPalette::TERTIARY.into() },
                 inner_rect_pulse,
             );
 
             // Space Management & Cleanup Visualization
             f.render_widget(
-                GradientBorder::new(" SPACE MANAGEMENT & CLEANUP ", vec![Color::Rgb(255, 100, 100), Color::Rgb(50, 10, 10)]),
+                GradientBorder::new(" SPACE MANAGEMENT & CLEANUP ", vec![AxarPalette::ERROR.into(), AxarPalette::BG_DEEP.into()]),
                 left_chunks[1],
             );
             
             let inner_rect_space = centered_rect(left_chunks[1], 90, 80);
+            let mut space_text = String::new();
+            for disk in self.disks.list().iter().take(4) {
+                let total = disk.total_space() as f64;
+                let used = (total - disk.available_space() as f64).max(0.0);
+                let pct = if total > 0.0 { used / total } else { 0.0 };
+                let bar = progress_bar(pct, 20);
+                
+                let fp = disk.mount_point().to_string_lossy();
+                let short_path = if fp.len() > 10 { format!("{}...", &fp[..7]) } else { fp.to_string() };
+                
+                space_text.push_str(&format!("  Volume [{:8}] {}  {:.0}% Used  ({:.0}GB Free)\n", 
+                    short_path, bar, pct * 100.0, disk.available_space() as f64 / 1_000_000_000.0));
+            }
+            if space_text.is_empty() {
+                space_text.push_str("  No volumes detected.\n");
+            }
+            space_text.push_str("\n  > [Clean Cache]  > [Purge Logs]  > [Deep Optimize]");
+
             f.render_widget(
-                Paragraph::new("  Volume [C:]  ||||||||||||||||||||----  85% Used  (150GB Free)\n  Volume [D:]  ||||||||||----------  50% Used  (500GB Free)\n\n  > [Clean Cache]  > [Purge Logs]  > [Deep Optimize]")
-                    .style(Style::default().fg(Color::Rgb(255, 200, 200))),
+                Paragraph::new(space_text)
+                    .style(Style::default().fg(AxarPalette::TEXT_SECONDARY.into())),
                 inner_rect_space,
             );
 
@@ -113,26 +149,34 @@ impl Dashboard {
             f.render_widget(
                 Paragraph::new(list_text)
                     .block(Block::default().borders(Borders::ALL).title(" RECENT PROJECTS "))
-                    .style(Style::default().fg(Color::Rgb(200, 200, 200))),
+                    .style(Style::default().fg(AxarPalette::TEXT_PRIMARY.into())),
                 body_chunks[1],
             );
 
             // Footer (System Health and Help Menu)
             let footer_chunks = Layout::default()
                 .direction(Direction::Horizontal)
-                .constraints([Constraint::Percentage(70), Constraint::Percentage(30)])
+                .constraints([Constraint::Percentage(20), Constraint::Percentage(60), Constraint::Percentage(20)])
                 .split(chunks[2]);
             
             f.render_widget(
-                GradientBorder::new(" SYSTEM HEALTH: CRITICAL VITALITY (98%) ", vec![Color::Rgb(0, 255, 127), Color::Rgb(0, 50, 20)]),
+                GradientBorder::new(" SYSTEM VITALITY ", vec![AxarPalette::SUCCESS.into(), AxarPalette::BG_DEEP.into()]),
                 footer_chunks[0],
             );
             
+            let log_text = self.logs.iter().rev().take(3).cloned().collect::<Vec<_>>().join("\n");
+            f.render_widget(
+                Paragraph::new(log_text)
+                    .style(Style::default().fg(AxarPalette::TEXT_MUTED.into()))
+                    .block(Block::default().borders(Borders::ALL).title(" RUNTIME EVENT LOGS ")),
+                footer_chunks[1]
+            );
+
             f.render_widget(
                 Paragraph::new(" Press [?] for Help ")
-                    .style(Style::default().fg(Color::Yellow))
+                    .style(Style::default().fg(AxarPalette::WARNING.into()))
                     .block(Block::default().borders(Borders::ALL)),
-                footer_chunks[1]
+                footer_chunks[2]
             );
         })?;
         Ok(())

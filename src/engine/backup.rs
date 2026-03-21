@@ -1,4 +1,3 @@
-package engine
 
 use std::path::{Path, PathBuf};
 use std::fs;
@@ -31,8 +30,9 @@ impl BackupEngine {
         }
     }
 
-    /// Recursively backs up directories while dynamically pruning ignored branches
     pub async fn execute_incremental_backup(&mut self) -> Result<u64, Box<dyn Error>> {
+        self.load_axarignore();
+
         if !self.target_dir.exists() {
             fs::create_dir_all(&self.target_dir)?;
         }
@@ -87,5 +87,18 @@ impl BackupEngine {
         
         self.last_backup = Some(SystemTime::now());
         Ok(bytes_copied)
+    }
+
+    /// Appends `.axarignore` exclusions dynamically
+    fn load_axarignore(&mut self) {
+        let ignore_path = self.source_dir.join(".axarignore");
+        if let Ok(content) = fs::read_to_string(&ignore_path) {
+            for line in content.lines() {
+                let trimmed = line.trim();
+                if !trimmed.is_empty() && !trimmed.starts_with('#') {
+                    self.exclusions.push(trimmed.to_string());
+                }
+            }
+        }
     }
 }

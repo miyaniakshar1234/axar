@@ -7,11 +7,33 @@ pub enum SearchRequest {
     Filter { lang: String },
 }
 
-#[derive(Serialize, Deserialize, Debug)]
+use std::collections::HashMap;
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct SearchResult {
     pub name: String,
     pub path: String,
     pub score: f32,
+    pub metadata: HashMap<String, String>,
+}
+
+impl mlua::UserData for SearchResult {
+    fn add_fields<'lua, F: mlua::UserDataFields<'lua, Self>>(fields: &mut F) {
+        fields.add_field_method_get("name", |_, this| Ok(this.name.clone()));
+        fields.add_field_method_set("name", |_, this, val: String| {
+            this.name = val;
+            Ok(())
+        });
+        fields.add_field_method_get("path", |_, this| Ok(this.path.clone()));
+        fields.add_field_method_get("score", |_, this| Ok(this.score));
+    }
+
+    fn add_methods<'lua, M: mlua::UserDataMethods<'lua, Self>>(methods: &mut M) {
+        methods.add_method_mut("set_meta", |_, this, (k, v): (String, String)| {
+            this.metadata.insert(k, v);
+            Ok(())
+        });
+    }
 }
 
 /// IPC Channel 2: Sockets + MessagePack
@@ -27,7 +49,12 @@ impl SearchEngine {
         println!("◈ titan  ·  search request received: {:?}", request);
 
         let response = vec![
-            SearchResult { name: "axar-core".to_string(), path: "/v7/axar".to_string(), score: 0.95 },
+            SearchResult { 
+                name: "axar-core".to_string(), 
+                path: "/v7/axar".to_string(), 
+                score: 0.95,
+                metadata: HashMap::new()
+            },
         ];
         
         let encoded = rmp_serde::to_vec(&response)?;

@@ -159,6 +159,18 @@ impl Rgb {
     }
 }
 
+impl Into<ratatui::style::Color> for Rgb {
+    fn into(self) -> ratatui::style::Color {
+        ratatui::style::Color::Rgb(self.r, self.g, self.b)
+    }
+}
+
+impl Into<ratatui::style::Color> for &Rgb {
+    fn into(self) -> ratatui::style::Color {
+        ratatui::style::Color::Rgb(self.r, self.g, self.b)
+    }
+}
+
 fn srgb_to_linear(c: f64) -> f64 {
     if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
 }
@@ -306,6 +318,17 @@ impl AxarPalette {
             "sql" => Self::LANG_SQL,
             "shell" | "bash" | "sh" | "zsh" => Self::LANG_SHELL,
             _ => Self::TEXT_SECONDARY,
+        }
+    }
+
+    /// Parse `theme=dark` strings from configuration mapping to primary UI settings
+    pub fn parse_theme_mode(theme: &str) -> Rgb {
+        match theme.to_lowercase().as_str() {
+            "dark" | "default" => Self::BG_DEEP,
+            "light" => Rgb::new(245, 245, 250),
+            "dracula" => Rgb::new(40, 42, 54),
+            "ocean" => Rgb::new(15, 22, 38),
+            _ => Self::BG_DEEP,
         }
     }
 

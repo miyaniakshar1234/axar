@@ -18,6 +18,18 @@ impl PluginEngine {
             Ok(())
         })?;
         globals.set("print_log", print_log)?;
+        
+        // Expose SearchResult Constructor
+        let create_search_result = lua.create_function(|_, (name, path, score): (String, String, f32)| {
+            Ok(crate::engine::search::SearchResult {
+                name,
+                path,
+                score,
+                metadata: std::collections::HashMap::new(),
+            })
+        })?;
+        globals.set("SearchResult", create_search_result)?;
+        
         drop(globals);
         
         Ok(Self { lua })

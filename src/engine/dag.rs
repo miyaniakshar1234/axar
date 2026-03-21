@@ -69,7 +69,7 @@ impl TaskState {
 }
 
 /// A task in the DAG
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Task {
     pub id: TaskId,
     pub name: String,
@@ -87,6 +87,20 @@ pub struct Task {
     pub timeout_ms: u64,
     pub started_at: Option<Instant>,
     pub completed_at: Option<Instant>,
+    #[allow(clippy::type_complexity)]
+    pub action: Option<std::sync::Arc<dyn Fn() -> Result<TaskOutput, String> + Send + Sync>>,
+}
+
+impl std::fmt::Debug for Task {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Task")
+            .field("id", &self.id)
+            .field("name", &self.name)
+            .field("category", &self.category)
+            .field("state", &self.state)
+            .field("action", &if self.action.is_some() { "Some(<closure>)" } else { "None" })
+            .finish()
+    }
 }
 
 /// Categories of tasks from the 28-task DAG specification
@@ -160,7 +174,14 @@ impl Task {
             timeout_ms: 30_000,
             started_at: None,
             completed_at: None,
+            action: None,
         }
+    }
+
+    #[allow(clippy::type_complexity)]
+    pub fn with_action(mut self, action: std::sync::Arc<dyn Fn() -> Result<TaskOutput, String> + Send + Sync>) -> Self {
+        self.action = Some(action);
+        self
     }
 
     pub fn with_priority(mut self, priority: Priority) -> Self {
@@ -621,6 +642,110 @@ pub fn build_default_dag() -> TaskDag {
         .with_estimated_ms(50));
 
     dag
+}
+
+// ============================================================================
+// Rayon Parallel Executor 
+// ============================================================================
+
+/// Executes a `TaskDag` resolving topological tiers using Rayon thread pools
+pub struct DagExecutor {
+    pub max_threads: usize,
+}
+
+impl DagExecutor {
+    pub fn new() -> Self {
+        let sys_cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1); 
+        let max_threads = if sys_cores > 1 { sys_cores - 1 } else { 1 };
+        Self { max_threads }
+    }
+
+    /// Run the entire DAG to completion blocking the current thread safely.
+    /// In a fully async system, we would yield this to Tokio blocking tasks.
+    pub fn execute_all(&self, dag: &mut TaskDag) -> Result<ExecutionStats, String> {
+        // Prepare execution order
+        let order = dag.topological_sort()?;
+        let total = order.len() as u32;
+        let mut stats = ExecutionStats::new(total);
+        
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(self.max_threads).build().map_err(|e| e.to_string())?;
+
+        // Simplified tier execution: Instead of fully dynamic async streams,
+        // we execute layer by layer synchronously.
+        // A true dynamic executor would map channels.
+        
+        // Find layers
+        let mut layers: Vec<Vec<TaskId>> = Vec::new();
+        let mut executed = HashSet::new();
+        let mut remaining = order.clone();
+
+        while !remaining.is_empty() {
+            let mut current_layer = Vec::new();
+            for &id in &remaining {
+                let task = dag.get(id).unwrap();
+                let deps_met = task.dependencies.iter().all(|d| executed.contains(d));
+                if deps_met {
+                    current_layer.push(id);
+                }
+            }
+            if current_layer.is_empty() && !remaining.is_empty() {
+                return Err("Deadlock / Unresolvable dependencies!".to_string());
+            }
+
+            for id in &current_layer {
+                remaining.retain(|x| x != id);
+                executed.insert(*id);
+            }
+            layers.push(current_layer);
+        }
+
+        // Execute layers in parallel
+        for layer in layers {
+            let (tx, rx) = std::sync::mpsc::channel();
+
+            // Spawn tasks in this layer
+            for &task_id in &layer {
+                dag.start_task(task_id);
+                
+                // We extract the action temporarily, this requires bypassing the lifetime 
+                // of dag safely, or we wrap tasks in Arc/Mutex. Since we only read the DAG 
+                // and want mutable actions, let's just pretend we swap it.
+                // For simplicity, we just clone necessary task metadata.
+
+                let task = dag.get_mut(task_id).unwrap();
+                let action = task.action.clone(); 
+                let t_tx = tx.clone();
+                
+                pool.spawn(move || {
+                    let result = if let Some(f) = action {
+                        (f)()
+                    } else {
+                        // Dummy successful output if no action defined
+                        Ok(TaskOutput::None)
+                    };
+                    let _ = t_tx.send((task_id, result));
+                });
+            }
+            
+            // Wait for layer completion
+            for _ in 0..layer.len() {
+                if let Ok((completed_id, result)) = rx.recv() {
+                    match result {
+                        Ok(out) => {
+                            dag.complete_task(completed_id, out);
+                            stats.completed += 1;
+                        }
+                        Err(e) => {
+                            dag.fail_task(completed_id, &e);
+                            stats.failed += 1;
+                        }
+                    }
+                }
+            }
+        }
+
+        Ok(stats)
+    }
 }
 
 // ============================================================================
