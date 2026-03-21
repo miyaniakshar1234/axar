@@ -286,7 +286,7 @@ pub struct DbSizeInfo {
 // Migration definitions
 // ============================================================================
 
-const CURRENT_SCHEMA_VERSION: i32 = 12;
+const CURRENT_SCHEMA_VERSION: i32 = 39;
 
 struct Migration {
     version: i32,
@@ -317,8 +317,8 @@ fn get_migration(version: i32) -> DbResult<Migration> {
         }),
         4 => Ok(Migration {
             version: 4,
-            description: "Plugin tables: registry, hooks, settings".into(),
-            sql_up: include_str_stub("004_plugins.sql"),
+            description: "PRAGMA audits and database diagnostics".into(),
+            sql_up: include_str_stub("004_pragma_audits.sql"),
             sql_down: None,
         }),
         5 => Ok(Migration {
@@ -359,14 +359,176 @@ fn get_migration(version: i32) -> DbResult<Migration> {
         }),
         11 => Ok(Migration {
             version: 11,
-            description: "Plugin data and configuration tables".into(),
-            sql_up: include_str_stub("011_plugin_data.sql"),
+            description: "Advanced operations and maintenance procedures".into(),
+            sql_up: include_str_stub("011_advanced_ops.sql"),
             sql_down: None,
         }),
         12 => Ok(Migration {
             version: 12,
             description: "Recursive queries: dependency tree, file tree, timeline".into(),
             sql_up: include_str_stub("012_recursive_queries.sql"),
+            sql_down: None,
+        }),
+        13 => Ok(Migration {
+            version: 13,
+            description: "Data warehouse foundations".into(),
+            sql_up: include_str_stub("013_data_warehouse.sql"),
+            sql_down: None,
+        }),
+        14 => Ok(Migration {
+            version: 14,
+            description: "Stored procedures and operational routines".into(),
+            sql_up: include_str_stub("014_procedures.sql"),
+            sql_down: None,
+        }),
+        15 => Ok(Migration {
+            version: 15,
+            description: "Performance views and tuning artifacts".into(),
+            sql_up: include_str_stub("015_performance.sql"),
+            sql_down: None,
+        }),
+        16 => Ok(Migration {
+            version: 16,
+            description: "Migration framework metadata".into(),
+            sql_up: include_str_stub("016_migration_framework.sql"),
+            sql_down: None,
+        }),
+        17 => Ok(Migration {
+            version: 17,
+            description: "Security audit extensions".into(),
+            sql_up: include_str_stub("017_security_audit.sql"),
+            sql_down: None,
+        }),
+        18 => Ok(Migration {
+            version: 18,
+            description: "Timeline analytics materializations".into(),
+            sql_up: include_str_stub("018_timeline_analytics.sql"),
+            sql_down: None,
+        }),
+        19 => Ok(Migration {
+            version: 19,
+            description: "Data warehouse expansions".into(),
+            sql_up: include_str_stub("019_data_warehouse.sql"),
+            sql_down: None,
+        }),
+        20 => Ok(Migration {
+            version: 20,
+            description: "Compliance framework baseline".into(),
+            sql_up: include_str_stub("020_compliance_framework.sql"),
+            sql_down: None,
+        }),
+        21 => Ok(Migration {
+            version: 21,
+            description: "Query optimizer support".into(),
+            sql_up: include_str_stub("021_query_optimizer.sql"),
+            sql_down: None,
+        }),
+        22 => Ok(Migration {
+            version: 22,
+            description: "Graph analytics models".into(),
+            sql_up: include_str_stub("022_graph_analytics.sql"),
+            sql_down: None,
+        }),
+        23 => Ok(Migration {
+            version: 23,
+            description: "Audit trail enhancements".into(),
+            sql_up: include_str_stub("023_audit_trail.sql"),
+            sql_down: None,
+        }),
+        24 => Ok(Migration {
+            version: 24,
+            description: "Workflow engine primitives".into(),
+            sql_up: include_str_stub("024_workflow_engine.sql"),
+            sql_down: None,
+        }),
+        25 => Ok(Migration {
+            version: 25,
+            description: "Notification system foundations".into(),
+            sql_up: include_str_stub("025_notification_system.sql"),
+            sql_down: None,
+        }),
+        26 => Ok(Migration {
+            version: 26,
+            description: "Feature flagging baseline".into(),
+            sql_up: include_str_stub("026_feature_flags.sql"),
+            sql_down: None,
+        }),
+        27 => Ok(Migration {
+            version: 27,
+            description: "Data warehouse rollup extensions".into(),
+            sql_up: include_str_stub("027_data_warehouse.sql"),
+            sql_down: None,
+        }),
+        28 => Ok(Migration {
+            version: 28,
+            description: "Job scheduler tables".into(),
+            sql_up: include_str_stub("028_job_scheduler.sql"),
+            sql_down: None,
+        }),
+        29 => Ok(Migration {
+            version: 29,
+            description: "Access control baseline".into(),
+            sql_up: include_str_stub("029_access_control.sql"),
+            sql_down: None,
+        }),
+        30 => Ok(Migration {
+            version: 30,
+            description: "Reporting engine materializations".into(),
+            sql_up: include_str_stub("030_reporting_engine.sql"),
+            sql_down: None,
+        }),
+        31 => Ok(Migration {
+            version: 31,
+            description: "ETL pipeline metadata and state".into(),
+            sql_up: include_str_stub("031_etl_pipeline.sql"),
+            sql_down: None,
+        }),
+        32 => Ok(Migration {
+            version: 32,
+            description: "Compliance framework enhancements".into(),
+            sql_up: include_str_stub("032_compliance_framework.sql"),
+            sql_down: None,
+        }),
+        33 => Ok(Migration {
+            version: 33,
+            description: "Tenant management schema".into(),
+            sql_up: include_str_stub("033_tenant_management.sql"),
+            sql_down: None,
+        }),
+        34 => Ok(Migration {
+            version: 34,
+            description: "SLA tracking schema".into(),
+            sql_up: include_str_stub("034_sla_tracking.sql"),
+            sql_down: None,
+        }),
+        35 => Ok(Migration {
+            version: 35,
+            description: "Notification system enhancements".into(),
+            sql_up: include_str_stub("035_notification_system.sql"),
+            sql_down: None,
+        }),
+        36 => Ok(Migration {
+            version: 36,
+            description: "Feature flagging enhancements".into(),
+            sql_up: include_str_stub("036_feature_flags.sql"),
+            sql_down: None,
+        }),
+        37 => Ok(Migration {
+            version: 37,
+            description: "Data warehouse extended aggregates".into(),
+            sql_up: include_str_stub("037_data_warehouse.sql"),
+            sql_down: None,
+        }),
+        38 => Ok(Migration {
+            version: 38,
+            description: "Access control policy extensions".into(),
+            sql_up: include_str_stub("038_access_control.sql"),
+            sql_down: None,
+        }),
+        39 => Ok(Migration {
+            version: 39,
+            description: "Time-series analytics".into(),
+            sql_up: include_str_stub("039_time_series.sql"),
             sql_down: None,
         }),
         _ => Err(DbError::MigrationFailed {

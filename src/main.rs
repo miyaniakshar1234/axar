@@ -1,9 +1,11 @@
 pub mod engine;
 pub mod ui;
 pub mod ffi;
+pub mod storage;
+#[path = "cli/mod.rs"]
 pub mod cli;
 
-use ratatui::{backend::CrosstermBackend, Terminal, layout::Rect};
+use ratatui::{backend::CrosstermBackend, Terminal};
 use std::io::stdout;
 use crossterm::{
     event::{self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode},
@@ -11,9 +13,32 @@ use crossterm::{
     terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
 };
 use std::time::Duration;
-use std::process::{Command, Stdio};
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
 use tokio::sync::mpsc;
 use crate::ui::app::AppState;
+
+fn workspace_path(relative: &str) -> String {
+    std::env::current_dir()
+        .unwrap_or_else(|_| PathBuf::from("."))
+        .join(relative)
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn spawn_optional_daemon(program: &str, args: &[String], label: &str) -> Option<Child> {
+    match Command::new(program)
+        .args(args)
+        .stdout(Stdio::piped())
+        .spawn()
+    {
+        Ok(child) => Some(child),
+        Err(err) => {
+            eprintln!("[AXAR] WARN: {label} did not start ({err}). Continuing without it.");
+            None
+        }
+    }
+}
 
 /// PHASE 25: THE IGNITION SEQUENCE (Polyglot Unity)
 /// Wraps 50,000 LOC parity tracking across Python, Go, Zig, Lua, and SQL.
@@ -27,19 +52,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // 2. Binding Go Telemetry Envelopes
     println!("[AXAR] [2/5] Spawning Go Enterprise Websocket matrix natively in background...");
-    let mut go_daemon = Command::new("go")
-        .args(&["run", "d:/Projects/axar/telemetry/main.go"])
-        .stdout(Stdio::piped())
-        .spawn()
-        .expect("FATAL: Polyglot bounds missing. Go toolchain execution failed.");
+    let go_main = workspace_path("telemetry/main.go");
+    let go_args = vec!["run".to_string(), go_main];
+    let mut go_daemon = spawn_optional_daemon("go", &go_args, "Go telemetry daemon");
 
     // 3. Waking the Python Analytical Heuristics
     println!("[AXAR] [3/5] Starting deep syntactic PyTorch MLX execution wrappers...");
-    let mut python_daemon = Command::new("python")
-        .args(&["d:/Projects/axar/brain/engine.py"])
-        .stdout(Stdio::piped())
-        .spawn()
-        .expect("FATAL: Python environment absent. Heuristics bounds failed.");
+    let python_main = workspace_path("python/analytics_engine.py");
+    let mut python_daemon = spawn_optional_daemon(
+        "python",
+        &[python_main.clone()],
+        "Python brain daemon",
+    );
+    if python_daemon.is_none() {
+        let py_args = vec!["-3".to_string(), python_main];
+        python_daemon = spawn_optional_daemon("py", &py_args, "Python brain daemon (py launcher)");
+    }
 
     // 4. Checking Zig C-ABI & Lua Jails
     println!("[AXAR] [4/5] Initializing memory-safe POSIX FFI allocations and mlua boundaries...");
@@ -99,8 +127,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     terminal.show_cursor()?;
 
     println!("[AXAR] TUI Graph teardown successful.");
-    let _ = go_daemon.kill();
-    let _ = python_daemon.kill();
+    if let Some(child) = go_daemon.as_mut() {
+        let _ = child.kill();
+    }
+    if let Some(child) = python_daemon.as_mut() {
+        let _ = child.kill();
+    }
     println!("[AXAR] Polyglot Daemons gracefully terminated. Goodbye.");
 
     Ok(())

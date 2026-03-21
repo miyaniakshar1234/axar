@@ -1,10 +1,14 @@
 use std::env;
-use std::path::PathBuf;
 use std::process::Command;
 
 fn main() {
     // Tell Cargo that if the given file changes, to rerun this build script.
     println!("cargo:rerun-if-changed=zig/crawler.zig");
+
+    if cfg!(target_os = "windows") {
+        println!("cargo:warning=Skipping Zig crawler build on Windows host");
+        return;
+    }
     
     let out_dir = env::var("OUT_DIR").unwrap();
 

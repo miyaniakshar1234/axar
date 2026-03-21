@@ -37,7 +37,7 @@ impl DiscoveryEngine {
 
         let count = found_projects.len();
         for (name, path, lang) in found_projects {
-            let _ = db.insert_project(&name, &path, &lang);
+            let _ = db.insert_project(&path, &name, &lang);
         }
         count
     }

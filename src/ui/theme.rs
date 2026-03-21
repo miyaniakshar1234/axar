@@ -65,6 +65,16 @@ impl AxarTheme {
         Style::default().fg(self.text_secondary)
     }
 
+    /// Backward-compatible alias used by legacy UI components.
+    pub fn style_text_primary(&self) -> Style {
+        self.style_text_body()
+    }
+
+    /// Backward-compatible alias used by legacy UI components.
+    pub fn style_text_secondary(&self) -> Style {
+        self.style_text_meta()
+    }
+
     /// Provides a Style corresponding to errors strictly mapped to DAG failures
     pub fn style_error(&self) -> Style {
         Style::default().fg(self.error_red).add_modifier(Modifier::BOLD)

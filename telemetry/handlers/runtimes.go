@@ -49,7 +49,7 @@ func ListAnalyticsHandler(w http.ResponseWriter, r *http.Request) {
 	response := map[string]interface{}{
 		"metrics": map[string]interface{}{
 			"total_debt_reduced": 14500,
-			"polyglot_balance": map[string]f64{
+			"polyglot_balance": map[string]float64{
 				"rust": 16.66,
 				"go": 16.66,
 				"python": 16.66,

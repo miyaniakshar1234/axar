@@ -51,7 +51,7 @@ impl EliteDeveloperCard {
     /// Compiles a standalone SVG representing the cinematic TUI export
     pub fn export_svg(&self, path: &Path) -> Result<(), std::io::Error> {
         let svg_data = format!(
-            r#"<svg xmlns="http://www.w3.org/2000/svg" width="600" height="300" rx="15" fill="#0A0A0A">
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="600" height="300" rx="15" fill="#0A0A0A">
                 <rect width="100%" height="100%" fill="#0A0A0A" rx="15"/>
                 <text x="30" y="50" font-family="monospace" font-size="24" fill="#00FF9D" font-weight="bold">{}</text>
                 <text x="30" y="80" font-family="monospace" font-size="16" fill="#A0A0A0">{} - Lvl {}</text>
@@ -64,7 +64,7 @@ impl EliteDeveloperCard {
                 
                 <circle cx="500" cy="180" r="40" fill="none" stroke="#BB86FC" stroke-width="6"/>
                 <text x="500" y="185" font-family="monospace" font-size="20" fill="#BB86FC" text-anchor="middle">Elite</text>
-            </svg>"#,
+            </svg>"##,
             self.username, self.title, self.level, self.primary_language, self.total_lines, self.elite_score
         );
 

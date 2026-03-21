@@ -12,8 +12,8 @@ impl PolyglotAstEngine {
         let mut queries = HashMap::new();
 
         // 1. Rust Integration
-        parsers.insert("rs", tree_sitter_rust::language());
-        queries.insert("rs", "(function_item name: (identifier) @name)".to_string());
+        // Temporarily disabled due tree-sitter ABI mismatch between grammar crates.
+        // The rest of the language parsers remain active.
 
         // 2. JavaScript / TypeScript Integration
         parsers.insert("js", tree_sitter_javascript::language());

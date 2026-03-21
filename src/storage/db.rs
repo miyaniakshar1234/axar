@@ -7,6 +7,10 @@ pub struct Database {
 }
 
 impl Database {
+    pub fn open<P: AsRef<Path>>(path: P) -> Result<Self> {
+        Self::new(path)
+    }
+
     pub fn new<P: AsRef<Path>>(path: P) -> Result<Self> {
         let conn = Connection::open(path)?;
         
@@ -56,14 +60,8 @@ impl Database {
             );"
         )?;
         
-        unsafe {
-            conn.load_extension_enable()?;
-            // Ignoring errors if extension not found locally - degrades gracefully
-            if let Err(e) = conn.load_extension("sqlite_vec", None) {
-                println!("[DB] Note: sqlite_vec embedding accelerator not loaded: {}", e);
-            }
-            conn.load_extension_disable()?;
-        }
+        // sqlite_vec loading is intentionally deferred until rusqlite extension loading
+        // is enabled for this target/toolchain.
         
         Ok(Self { conn })
     }

@@ -1,4 +1,8 @@
-use ratatui::style::{Color, Style};
+use ratatui::{
+    layout::Rect,
+    prelude::Frame,
+    widgets::{Block, Borders, Paragraph},
+};
 use crate::ui::theme::AxarTheme;
 
 /// The omnipresent core application state tracking thousands of independent metrics.
@@ -109,4 +113,16 @@ impl AppState {
         }
         self.logs.push(log);
     }
+}
+
+pub fn draw(f: &mut Frame, area: Rect, app: &mut AppState) {
+    let title = format!(
+        "AXAR | tab: {:?} | dag: {}/{}",
+        app.active_tab,
+        app.dag_nodes_completed,
+        app.dag_nodes_total
+    );
+    let block = Block::default().borders(Borders::ALL).title(title);
+    let body = Paragraph::new("Press TAB to switch tabs, q to quit.").block(block);
+    f.render_widget(body, area);
 }

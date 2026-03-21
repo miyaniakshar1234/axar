@@ -18,6 +18,7 @@ impl PluginEngine {
             Ok(())
         })?;
         globals.set("print_log", print_log)?;
+        drop(globals);
         
         Ok(Self { lua })
     }

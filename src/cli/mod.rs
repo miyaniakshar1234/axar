@@ -559,7 +559,7 @@ mod tests {
     fn test_arg_value_types() {
         assert_eq!(ArgValue::Str("test".into()).as_str(), Some("test"));
         assert_eq!(ArgValue::Int(42).as_int(), Some(42));
-        assert_eq!(ArgValue::Float(3.14).as_float(), Some(3.14));
+        assert_eq!(ArgValue::Float(3.0).as_float(), Some(3.0));
         assert!(ArgValue::Bool(true).as_bool());
         assert!(!ArgValue::Bool(false).as_bool());
         assert!(ArgValue::None.is_none());
