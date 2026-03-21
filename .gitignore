@@ -1,0 +1,68 @@
+# ===========================
+# AXAR Project .gitignore
+# ===========================
+
+# Rust build artifacts
+/target/
+**/*.rs.bk
+
+# Zig build artifacts
+zig-cache/
+zig-out/
+*.o
+*.a
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+dist/
+build/
+*.egg
+
+# Go
+/vendor/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Node/npm (if any)
+node_modules/
+package-lock.json
+yarn.lock
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE / Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.project
+.classpath
+.settings/
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Logs
+*.log
+error.log
+
+# Brain / temp
+/brain/
+
+# Misc
+*.bak
+*.tmp
+*.temp

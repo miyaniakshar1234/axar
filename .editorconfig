@@ -1,0 +1,64 @@
+# EditorConfig — Consistent formatting across all editors
+# https://editorconfig.org
+
+root = true
+
+# Global defaults
+[*]
+indent_style = space
+indent_size = 4
+end_of_line = lf
+charset = utf-8
+trim_trailing_whitespace = true
+insert_final_newline = true
+max_line_length = 120
+
+# Rust
+[*.rs]
+indent_size = 4
+
+# Go
+[*.go]
+indent_style = tab
+indent_size = 4
+
+# Zig
+[*.zig]
+indent_size = 4
+
+# Python
+[*.py]
+indent_size = 4
+max_line_length = 100
+
+# Lua
+[*.lua]
+indent_size = 4
+
+# SQL
+[*.sql]
+indent_size = 4
+
+# TOML / YAML / JSON
+[*.{toml,yml,yaml}]
+indent_size = 2
+
+[*.json]
+indent_size = 2
+
+# Markdown
+[*.md]
+trim_trailing_whitespace = false
+max_line_length = off
+
+# Makefile
+[Makefile]
+indent_style = tab
+
+# GitHub Actions
+[.github/**/*.yml]
+indent_size = 2
+
+# Shell scripts
+[*.{sh,bash}]
+indent_size = 2
